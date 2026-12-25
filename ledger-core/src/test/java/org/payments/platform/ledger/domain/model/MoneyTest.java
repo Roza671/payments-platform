@@ -12,30 +12,29 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Currency;
 
-import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
-import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-public class MoneyTest {
+class MoneyTest {
 
   @ParameterizedTest
-  @ValueSource(strings = {"10", "10.0", "10.00"})
-  void scalesNormalization(BigDecimal amount) {
-    Money given = new Money(amount, SupportedCurrency.parse("USD"));
-    Money expected = new Money(new BigDecimal("10.00"), SupportedCurrency.parse("USD"));
+  @ValueSource(strings = {"10", "10.0", "10.00", "10.000"})
+  void scalesNormalization(String amount) {
+    Money given = usd(amount);
+    Money expected = usd("10.00");
 
-    assertEquals(expected, given);
-    assertEquals(expected.hashCode(), given.hashCode());
-    assertEquals(0, expected.amount().compareTo(given.amount()));
+    assertThat(given).isEqualTo(expected);
+    assertThat(given.hashCode()).isEqualTo(expected.hashCode());
+    assertThat(expected.amount().compareTo(given.amount())).isEqualTo(0);
   }
 
   @ParameterizedTest
   @ValueSource(strings = {"10.005", "0.001"})
   void rejectsAmountWithMoreDigitsThanCurrencyAllows(BigDecimal amount) {
 
-    assertThatThrownBy(() -> new Money(amount, SupportedCurrency.parse("USD")))
+    assertThatThrownBy(() -> Money.of(amount, "USD"))
         .isExactlyInstanceOf(InvalidAmountException.class)
+        .hasCauseExactlyInstanceOf(ArithmeticException.class)
         .hasMessage("Incorrect amount: %s", amount.toPlainString());
   }
 
@@ -46,6 +45,7 @@ public class MoneyTest {
 
     assertThatThrownBy(() -> new Money(amount, currency))
         .isExactlyInstanceOf(UnsupportedCurrencyException.class)
+        .hasNoCause()
         .hasMessage("Currency %s is not supported", currency);
   }
 
@@ -59,7 +59,7 @@ public class MoneyTest {
   }
 
   @Test
-  void rejectsNullCurrencyValue() {
+  void rejectsNullCurrency() {
     BigDecimal amount = new BigDecimal("10");
 
     assertThatThrownBy(() -> new Money(amount, null))
@@ -68,7 +68,7 @@ public class MoneyTest {
   }
 
   @Test
-  void rejectsNullAmountValue() {
+  void rejectsNullAmount() {
     Currency currency = SupportedCurrency.parse("USD");
 
     assertThatThrownBy(() -> new Money(null, currency))
@@ -77,51 +77,39 @@ public class MoneyTest {
   }
 
   @Test
-  void rejectsMismatchCurrencyOperation() {
-    BigDecimal amount = new BigDecimal("10");
-    Money usd = new Money(amount, SupportedCurrency.parse("USD"));
-    Money eur = new Money(amount, SupportedCurrency.parse("EUR"));
-
-    assertThatThrownBy(() -> usd.add(eur))
-        .isExactlyInstanceOf(CurrencyMismatchException.class)
-        .hasMessage("Currency mismatch: %s and %s", usd.currency().getCurrencyCode(), eur.currency().getCurrencyCode());
-  }
-
-  @Test
   void differentCurrencyIsNotEquals() {
-    BigDecimal amount = new BigDecimal("10");
-    Money usd = new Money(amount, SupportedCurrency.parse("USD"));
-    Money eur = new Money(amount, SupportedCurrency.parse("EUR"));
+    Money usd = usd("10");
+    Money eur = eur("10");
 
-    assertNotEquals(usd, eur);
+    assertThat(usd).isNotEqualTo(eur);
   }
 
   @Test
-  void validAddOperation() {
-    Money first = new Money(new BigDecimal("10"), SupportedCurrency.parse("USD"));
-    Money second = new Money(new BigDecimal("5"), SupportedCurrency.parse("USD"));
+  void addsAmountsInSameCurrency() {
+    Money first = usd("10");
+    Money second = usd("5");
 
     Money given = first.add(second);
 
-    Money expected = new Money(new BigDecimal("15"), SupportedCurrency.parse("USD"));
-    assertEquals(expected, given);
+    Money expected = usd("15");
+    assertThat(given).isEqualTo(expected);
   }
 
   @Test
-  void validSubtractOperation() {
-    Money first = new Money(new BigDecimal("10"), SupportedCurrency.parse("USD"));
-    Money second = new Money(new BigDecimal("5"), SupportedCurrency.parse("USD"));
+  void subtractsAmountsInSameCurrency() {
+    Money first = usd("10");
+    Money second = usd("5");
 
     Money given = first.subtract(second);
 
-    Money expected = new Money(new BigDecimal("5"), SupportedCurrency.parse("USD"));
-    assertEquals(expected, given);
+    Money expected = usd("5");
+    assertThat(given).isEqualTo(expected);
   }
 
   @Test
-  void rejectsMismatchCurrencyAddOperation() {
-    Money first = new Money(new BigDecimal("10"), SupportedCurrency.parse("USD"));
-    Money second = new Money(new BigDecimal("5"), SupportedCurrency.parse("EUR"));
+  void rejectsMismatchCurrencyAdd() {
+    Money first = usd("10");
+    Money second = eur("5");
 
     assertThatThrownBy(() -> first.add(second))
         .isExactlyInstanceOf(CurrencyMismatchException.class)
@@ -129,9 +117,9 @@ public class MoneyTest {
   }
 
   @Test
-  void rejectsMismatchCurrencySubtractOperation() {
-    Money first = new Money(new BigDecimal("10"), SupportedCurrency.parse("USD"));
-    Money second = new Money(new BigDecimal("5"), SupportedCurrency.parse("EUR"));
+  void rejectsMismatchCurrencySubtract() {
+    Money first = usd("10");
+    Money second = eur("5");
 
     assertThatThrownBy(() -> first.subtract(second))
         .isExactlyInstanceOf(CurrencyMismatchException.class)
@@ -139,19 +127,21 @@ public class MoneyTest {
   }
 
   @Test
-  void npeNullMoneyAddOperation() {
-    Money money = new Money(new BigDecimal("10"), SupportedCurrency.parse("USD"));
+  void rejectsNullOnAdd() {
+    Money money = usd("10");
 
     assertThatThrownBy(() -> money.add(null))
-        .isExactlyInstanceOf(NullPointerException.class);
+        .isExactlyInstanceOf(NullPointerException.class)
+        .hasMessage("other must not be null");
   }
 
   @Test
-  void rejectsNullMoneySubtractOperation() {
-    Money money = new Money(new BigDecimal("10"), SupportedCurrency.parse("USD"));
+  void rejectsNullMoneySubtract() {
+    Money money = usd("10");
 
     assertThatThrownBy(() -> money.subtract(null))
-        .isExactlyInstanceOf(NullPointerException.class);
+        .isExactlyInstanceOf(NullPointerException.class)
+        .hasMessage("other must not be null");
   }
 
   @ParameterizedTest
@@ -165,17 +155,17 @@ public class MoneyTest {
       "-10.00, 0.0125, FLOOR, -0.13",
       "10.00, 0.0001, HALF_EVEN, 0.00",
   })
-  void validMultiplyOperation(BigDecimal amount, BigDecimal coefficient, RoundingMode mode, BigDecimal expected) {
-    Money money = new Money(amount, SupportedCurrency.parse("USD"));
+  void multiplyAmountsInSameCurrency(String amount, BigDecimal coefficient, RoundingMode mode, BigDecimal expected) {
+    Money money = usd(amount);
 
     Money given = money.multiply(coefficient, mode);
 
-    assertEquals(expected, given.amount());
+    assertThat(given.amount()).isEqualTo(expected);
   }
 
   @Test
-  void npeNullCoefficientMultiplyOperation() {
-    Money money = new Money(new BigDecimal("10"), SupportedCurrency.parse("USD"));
+  void multiplyNullCoefficient() {
+    Money money = usd("10");
 
 
     assertThatThrownBy(() -> money.multiply(null, RoundingMode.CEILING))
@@ -183,8 +173,8 @@ public class MoneyTest {
   }
 
   @Test
-  void npeNullRoundingModeMultiplyOperation() {
-    Money money = new Money(new BigDecimal("10"), SupportedCurrency.parse("USD"));
+  void multiplyNullRoundingMode() {
+    Money money = usd("10");
 
 
     assertThatThrownBy(() -> money.multiply(new BigDecimal("0.1"), null))
@@ -198,10 +188,10 @@ public class MoneyTest {
       "0, false",
       "-0.01, false",
   })
-  void isPositive(BigDecimal amount, Boolean expected) {
-    Money money = new Money(amount, SupportedCurrency.parse("USD"));
+  void isPositive(String amount, boolean expected) {
+    Money money = usd(amount);
 
-    assertEquals(expected, money.isPositive());
+    assertThat(money.isPositive()).isEqualTo(expected);
   }
 
   @ParameterizedTest
@@ -210,10 +200,10 @@ public class MoneyTest {
       "0.01, false",
       "0, false",
   })
-  void isNegative(BigDecimal amount, Boolean expected) {
-    Money money = new Money(amount, SupportedCurrency.parse("USD"));
+  void isNegative(String amount, boolean expected) {
+    Money money = usd(amount);
 
-    assertEquals(expected, money.isNegative());
+    assertThat(money.isNegative()).isEqualTo(expected);
   }
 
   @ParameterizedTest
@@ -224,10 +214,10 @@ public class MoneyTest {
       "0.01, false",
       "-0.01, false",
   })
-  void isZero(BigDecimal amount, Boolean expected) {
-    Money money = new Money(amount, SupportedCurrency.parse("USD"));
+  void isZero(String amount, boolean expected) {
+    Money money = usd(amount);
 
-    assertEquals(expected, money.isZero());
+    assertThat(money.isZero()).isEqualTo(expected);
   }
 
   @ParameterizedTest
@@ -236,11 +226,11 @@ public class MoneyTest {
       "5, 10, false",
       "10, 10, false",
   })
-  void isGreaterThan(BigDecimal firstAmount, BigDecimal secondAmount, Boolean expected) {
-    Money first = new Money(firstAmount, SupportedCurrency.parse("USD"));
-    Money second = new Money(secondAmount, SupportedCurrency.parse("USD"));
+  void isGreaterThan(String firstAmount, String secondAmount, boolean expected) {
+    Money first = usd(firstAmount);
+    Money second = usd(secondAmount);
 
-    assertEquals(expected, first.isGreaterThan(second));
+    assertThat(first.isGreaterThan(second)).isEqualTo(expected);
   }
 
   @ParameterizedTest
@@ -249,22 +239,68 @@ public class MoneyTest {
       "10, 5, false",
       "10, 10, false",
   })
-  void isLessThan(BigDecimal firstAmount, BigDecimal secondAmount, Boolean expected) {
-    Money first = new Money(firstAmount, SupportedCurrency.parse("USD"));
-    Money second = new Money(secondAmount, SupportedCurrency.parse("USD"));
+  void isLessThan(String firstAmount, String secondAmount, boolean expected) {
+    Money first = usd(firstAmount);
+    Money second = usd(secondAmount);
 
-    assertEquals(expected, first.isLessThan(second));
+    assertThat(first.isLessThan(second)).isEqualTo(expected);
+  }
+
+  @Test
+  void isLessThanMismatchCurrency() {
+    Money usd = usd("10");
+    Money eur = eur("10");
+
+    assertThatThrownBy(() -> usd.isLessThan(eur))
+        .isExactlyInstanceOf(CurrencyMismatchException.class)
+        .hasMessage("Currency mismatch: %s and %s", usd.currency(), eur.currency());
+  }
+
+  @Test
+  void isGreaterThanMismatchCurrency() {
+    Money usd = usd("10");
+    Money eur = eur("10");
+
+    assertThatThrownBy(() -> usd.isGreaterThan(eur))
+        .isExactlyInstanceOf(CurrencyMismatchException.class)
+        .hasMessage("Currency mismatch: %s and %s", usd.currency(), eur.currency());
+  }
+
+  @Test
+  void isGreaterThanNullMoney() {
+    Money usd = usd("10");
+
+    assertThatThrownBy(() -> usd.isGreaterThan(null))
+        .isExactlyInstanceOf(NullPointerException.class)
+        .hasMessage("other must not be null");
   }
 
   @Test
   void operationDoesNotChangeObject() {
-    Money money = Money.of(new BigDecimal("10.00"), "USD");
+    Money money = usd("10.00");
 
-    Money afterSubtractOperation = money.subtract(Money.of(new BigDecimal("10"), "USD"));
-    Money afterAddOperation = afterSubtractOperation.add(Money.of(new BigDecimal("5"), "USD"));
+    Money result = money.subtract(Money.of(new BigDecimal("10"), "USD"));
 
-
-    BigDecimal expected = new BigDecimal("10.00");
-    assertThat(afterAddOperation).isEqualTo(Money.of(expected, "USD"));
+    BigDecimal expected = new BigDecimal("0.00");
+    assertThat(result).isEqualTo(Money.of(expected, "USD"));
+    assertThat(money.amount()).isEqualTo(new BigDecimal("10.00"));
   }
+
+  @Test
+  void operationsCanMakeNegativeMoney() {
+    Money usd = usd("5");
+
+    Money result = usd.subtract(usd("10"));
+
+    assertThat(result.amount()).isEqualTo(new BigDecimal("-5.00"));
+  }
+
+  private Money usd(String amount) {
+    return Money.of(new BigDecimal(amount), "USD");
+  }
+
+  private Money eur(String amount) {
+    return Money.of(new BigDecimal(amount), "EUR");
+  }
+
 }

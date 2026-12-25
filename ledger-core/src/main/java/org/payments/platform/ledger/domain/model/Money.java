@@ -25,16 +25,12 @@ public record Money(BigDecimal amount, Currency currency) {
   }
 
   public Money add(Money other) {
-    Objects.requireNonNull(other, "money must not be null");
-
     requireSameCurrency(other);
 
     return new Money(amount.add(other.amount), currency);
   }
 
   public Money subtract(Money other) {
-    Objects.requireNonNull(other, "money must not be null");
-
     requireSameCurrency(other);
 
     return new Money(amount.subtract(other.amount), currency);
@@ -72,7 +68,7 @@ public record Money(BigDecimal amount, Currency currency) {
   }
 
   private void requireSameCurrency(Money other) {
-    Objects.requireNonNull(other, "money must not be null");
+    Objects.requireNonNull(other, "other must not be null");
 
     if (!currency.equals(other.currency)) {
       throw new CurrencyMismatchException(currency.getCurrencyCode(), other.currency.getCurrencyCode());
